@@ -7,7 +7,7 @@
   const state = {
     tool: "brush", color: "#39d98a", size: 12, opacity: 1, stabilizer: .2, spacing: .12,
     angle: 35, preset: "round", pressure: true, smoothing: true, drawing: false,
-    points: [], start: null, curveMid: null, curveStage: 0, zoom: 1, pan: {x:0,y:0}, space: false,
+    points: [], start: null, curveMid: null, curveStage: 0, curveTangent: null, curveBendTangent: null, curveLastPointer: null, zoom: 1, pan: {x:0,y:0}, space: false,
     layers: [], activeLayer: 0, undo: [], redo: [], history: [], selectionPath: [], selectionMask: null, selectionBounds: null, selecting: false, stickerCount: 0
   };
   const palettes = [
@@ -18,7 +18,7 @@
     ["#2D1E2F","#563F1B","#9B7E46","#C9A66B","#E9D8A6","#6B9080","#A4C3B2","#CCE3DE"],
     ["#FFBE0B","#FB5607","#FF006E","#8338EC","#3A86FF","#06D6A0","#118AB2","#073B4C"]
   ];
-  const toolNames = {brush:"Brush",pencil:"Pencil",ink:"Ink pen",calligraphy:"Calligraphy pen",eraser:"Eraser",line:"Straight line",curve:"Bend line / curve",lasso:"Lasso selection",magic:"Magic select",pan:"Pan"};
+  const toolNames = {brush:"Brush",pencil:"Pencil",ink:"Ink pen",calligraphy:"Calligraphy pen",eraser:"Eraser",line:"Straight line",curve:"Curve ruler",lasso:"Lasso selection",magic:"Magic select",pan:"Pan"};
   let activePointer = null, panStart = null, lastSmooth = null;
 
   const selectionOverlay=document.createElement("canvas");selectionOverlay.className="selection-outline";selectionOverlay.width=canvas.width;selectionOverlay.height=canvas.height;stack.appendChild(selectionOverlay);const sctx=selectionOverlay.getContext("2d");
@@ -94,7 +94,7 @@
   function restore(entry){const l=state.layers[entry.layer];if(l)l.ctx.putImageData(entry.data,0,0);}
   function undo(){if(!state.undo.length)return;const e=state.undo.pop(),l=state.layers[e.layer];state.redo.push({layer:e.layer,data:l.ctx.getImageData(0,0,l.canvas.width,l.canvas.height)});restore(e);}
   function redo(){if(!state.redo.length)return;const e=state.redo.pop(),l=state.layers[e.layer];state.undo.push({layer:e.layer,data:l.ctx.getImageData(0,0,l.canvas.width,l.canvas.height)});restore(e);}
-  function setTool(tool){state.tool=tool;document.querySelectorAll(".tool").forEach(b=>b.classList.toggle("active",b.dataset.tool===tool));$("toolName").textContent=toolNames[tool];$("statusText").textContent=tool==="curve"?"Curve: click start, click bend point, click end.":tool==="line"?"Drag to draw a straight line.":"Ready · "+toolNames[tool];}
+  function setTool(tool){if(tool!=="curve"&&state.curveStage!==0)clearCurve();state.tool=tool;document.querySelectorAll(".tool").forEach(b=>b.classList.toggle("active",b.dataset.tool===tool));$("toolName").textContent=toolNames[tool];$("statusText").textContent=tool==="curve"?"Curve ruler: drag to set start direction; move to pull curve; click to pin bend; click again to finish.":tool==="line"?"Drag to set the straight line length and angle, then release.":"Ready · "+toolNames[tool];}
   function pointFromEvent(e){
     const r=preview.getBoundingClientRect();
     return {x:(e.clientX-r.left)/r.width*canvas.width,y:(e.clientY-r.top)/r.height*canvas.height,p:state.pressure?(e.pressure||.5):1};
@@ -132,11 +132,25 @@
     if(points.length===1){const p=points[0];drawSegment(c,p,{...p});return;}
     for(let i=1;i<points.length;i++)drawSegment(c,points[i-1],points[i]);
   }
+  function unitVector(a,b){const dx=b.x-a.x,dy=b.y-a.y,len=Math.hypot(dx,dy)||1;return{x:dx/len,y:dy/len};}
+  function drawCurvePath(c,start,bend,end,firstTangent,bendTangent,previewOnly=false){
+    const d1=Math.hypot(bend.x-start.x,bend.y-start.y),d2=Math.hypot(end.x-bend.x,end.y-bend.y);
+    const h1=Math.max(12,Math.min(d1*.42,Math.hypot(firstTangent.x,firstTangent.y)*.65));
+    const h2=Math.max(12,Math.min(Math.min(d1,d2)*.38,Math.max(18,d2*.42)));
+    const t1=unitVector({x:0,y:0},firstTangent),tb=bendTangent||unitVector(start,bend),
+      c1={x:start.x+t1.x*h1,y:start.y+t1.y*h1},c2={x:bend.x-tb.x*h2,y:bend.y-tb.y*h2},
+      c3={x:bend.x+tb.x*h2,y:bend.y+tb.y*h2},c4={x:end.x-(end.x-bend.x)*.28,y:end.y-(end.y-bend.y)*.28};
+    c.beginPath();c.moveTo(start.x,start.y);c.bezierCurveTo(c1.x,c1.y,c2.x,c2.y,bend.x,bend.y);c.bezierCurveTo(c3.x,c3.y,c4.x,c4.y,end.x,end.y);c.stroke();
+  }
   function renderPreview(){
     pctx.clearRect(0,0,preview.width,preview.height);
-    pctx.save();pctx.globalAlpha=state.opacity;pctx.strokeStyle=state.color;pctx.fillStyle=state.color;
-    if(state.tool==="line"&&state.start&&state.points.length){pctx.lineWidth=state.size;pctx.lineCap="round";pctx.beginPath();pctx.moveTo(state.start.x,state.start.y);pctx.lineTo(state.points.at(-1).x,state.points.at(-1).y);pctx.stroke();}
-    if(state.tool==="curve"&&state.start&&state.curveMid){pctx.lineWidth=state.size;pctx.lineCap="round";pctx.beginPath();pctx.moveTo(state.start.x,state.start.y);pctx.quadraticCurveTo(state.curveMid.x,state.curveMid.y,state.points.at(-1).x,state.points.at(-1).y);pctx.stroke();}
+    pctx.save();pctx.globalAlpha=state.opacity;pctx.strokeStyle=state.color;pctx.fillStyle=state.color;pctx.lineWidth=state.size;pctx.lineCap="round";pctx.lineJoin="round";
+    if(state.tool==="line"&&state.start&&state.points.length){pctx.beginPath();pctx.moveTo(state.start.x,state.start.y);pctx.lineTo(state.points.at(-1).x,state.points.at(-1).y);pctx.stroke();}
+    if(state.tool==="curve"&&state.start){
+      if(state.curveStage===-1&&state.points.length){pctx.beginPath();pctx.moveTo(state.start.x,state.start.y);pctx.lineTo(state.points.at(-1).x,state.points.at(-1).y);pctx.stroke();}
+      else if(state.curveStage===1&&state.curveMid){const end=state.curveMid,first=state.curveTangent||{x:end.x-state.start.x,y:end.y-state.start.y};pctx.beginPath();pctx.moveTo(state.start.x,state.start.y);const v=unitVector({x:0,y:0},first),handle=Math.max(12,Math.min(Math.hypot(end.x-state.start.x,end.y-state.start.y)*.45,Math.hypot(first.x,first.y)*.65));pctx.bezierCurveTo(state.start.x+v.x*handle,state.start.y+v.y*handle,end.x-(end.x-state.start.x)*.25,end.y-(end.y-state.start.y)*.25,end.x,end.y);pctx.stroke();}
+      else if(state.curveStage===2&&state.curveMid&&state.points.length){drawCurvePath(pctx,state.start,state.curveMid,state.points[0],state.curveTangent,state.curveBendTangent,true);}
+    }
     pctx.restore();
   }
   function onDown(e){
@@ -145,9 +159,11 @@
     if(state.tool==="lasso"){clearSelection();state.selecting=true;state.selectionPath=[pt];outline(state.selectionPath);return;}
     if(state.tool==="magic"){clearSelection();magicSelect(pt);return;}
     if(state.tool==="pan"||state.space){panStart={x:e.clientX,y:e.clientY,pan:{...state.pan}};return;}
-    if(state.tool==="curve"&&state.curveStage===1){state.curveMid=pt;state.curveStage=2;state.points=[];renderPreview();$("statusText").textContent="Now click the end point to finish the curve.";return;}
-    if(state.tool==="curve"&&state.curveStage===2){state.points=[pt];state.curveStage=3;renderPreview();return;}
-    if(state.tool==="curve"){state.start=pt;state.points=[];state.curveMid=null;state.curveStage=1;renderPreview();$("statusText").textContent="Now click the bend point, then click the end point.";return;}
+    if(state.tool==="curve"){
+      if(state.curveStage===0){state.start=pt;state.points=[pt];state.curveStage=-1;state.drawing=true;state.curveLastPointer=pt;renderPreview();$("statusText").textContent="Drag to set the starting direction and length, then release. Move to pull the curve toward its bend.";return;}
+      if(state.curveStage===1){state.curveMid=pt;if(!state.curveBendTangent)state.curveBendTangent={x:pt.x-state.start.x,y:pt.y-state.start.y};state.curveStage=2;state.points=[pt];state.curveLastPointer=pt;renderPreview();$("statusText").textContent="Bend pinned. Move to shape the outgoing curve, then click to finish.";return;}
+      if(state.curveStage===2){const end=pt,c=currentLayer().ctx;snapshot();c.save();c.globalAlpha=state.opacity;c.strokeStyle=state.color;c.lineWidth=state.size;c.lineCap="round";c.lineJoin="round";drawCurvePath(c,state.start,state.curveMid,end,state.curveTangent,state.curveBendTangent);c.restore();clearCurve();$("statusText").textContent="Curve created.";return;}
+    }
     snapshot();state.drawing=true;state.start=pt;state.points=[pt];lastSmooth=pt;
     if(state.tool==="line"){renderPreview();return;}
     if(state.tool==="eraser")currentLayer().ctx.globalCompositeOperation="destination-out";
@@ -158,9 +174,11 @@
     const pt=pointFromEvent(e);$("pointerText").textContent=`${Math.round(pt.x)} × ${Math.round(pt.y)} px`;
     if(state.selecting){const prev=state.selectionPath[state.selectionPath.length-1];if(Math.hypot(pt.x-prev.x,pt.y-prev.y)>3){state.selectionPath.push(pt);outline(state.selectionPath);}return;}
     if(panStart){state.pan.x=panStart.pan.x+(e.clientX-panStart.x);state.pan.y=panStart.pan.y+(e.clientY-panStart.y);applyTransform();return;}
-    if(!state.drawing&&state.tool!=="line"&&state.tool!=="curve")return;
+    if(state.tool==="curve"&&state.curveStage===-1&&state.start&&state.drawing){state.points=[pt];renderPreview();return;}
+    if(state.tool==="curve"&&state.curveStage===1&&state.start){const prev=state.curveLastPointer||state.start,dx=pt.x-prev.x,dy=pt.y-prev.y;if(Math.hypot(dx,dy)>0.5)state.curveBendTangent={x:dx,y:dy};state.curveMid=pt;state.curveLastPointer=pt;renderPreview();return;}
+    if(state.tool==="curve"&&state.curveStage===2&&state.start){state.points=[pt];renderPreview();return;}
+    if(!state.drawing&&state.tool!=="line")return;
     if(state.tool==="line"&&state.start){state.points=[pt];renderPreview();return;}
-    if(state.tool==="curve"&&state.start){state.points=[pt];renderPreview();return;}
     if(!state.drawing)return;
     const amount=state.stabilizer*.82;
     const smooth={x:lastSmooth.x+(pt.x-lastSmooth.x)*(1-amount),y:lastSmooth.y+(pt.y-lastSmooth.y)*(1-amount),p:pt.p};
@@ -169,12 +187,11 @@
   function onUp(e){
     if(state.selecting){state.selecting=false;finishLasso();return;}
     if(panStart){panStart=null;return;}
-    if(state.tool==="curve"&&state.start&&state.curveMid&&state.points.length){const end=state.points[0];const c=currentLayer().ctx;snapshot();c.globalAlpha=state.opacity;c.strokeStyle=state.color;c.lineWidth=state.size;c.lineCap="round";c.lineJoin="round";c.beginPath();c.moveTo(state.start.x,state.start.y);c.quadraticCurveTo(state.curveMid.x,state.curveMid.y,end.x,end.y);c.stroke();c.globalAlpha=1;clearCurve();$("statusText").textContent="Curve created.";return;}
-    if(state.tool==="curve"&&state.start&&state.curveMid===null){return;}
+    if(state.tool==="curve"&&state.curveStage===-1&&state.start){const end=state.points.at(-1)||state.start;state.curveTangent={x:end.x-state.start.x,y:end.y-state.start.y};if(Math.hypot(state.curveTangent.x,state.curveTangent.y)<2){clearCurve();return;}state.drawing=false;state.curveStage=1;state.curveMid=end;state.curveLastPointer=end;state.curveBendTangent={x:state.curveTangent.x,y:state.curveTangent.y};renderPreview();$("statusText").textContent="Now move the cursor to pull the curve. Click to pin the bend point and its angle.";return;}
     if(state.tool==="line"&&state.start&&state.points.length){const end=state.points.at(-1),c=currentLayer().ctx;snapshot();c.globalAlpha=state.opacity;c.strokeStyle=state.color;c.lineWidth=state.size;c.lineCap="round";c.beginPath();c.moveTo(state.start.x,state.start.y);c.lineTo(end.x,end.y);c.stroke();c.globalAlpha=1;pctx.clearRect(0,0,preview.width,preview.height);state.start=null;state.points=[];}
     if(state.drawing){state.drawing=false;const c=currentLayer().ctx;c.globalCompositeOperation="source-over";c.globalAlpha=1;c.shadowBlur=0;state.start=null;state.points=[];}
   }
-  function clearCurve(){state.start=null;state.curveMid=null;state.curveStage=0;state.points=[];pctx.clearRect(0,0,preview.width,preview.height);}
+  function clearCurve(){state.start=null;state.curveMid=null;state.curveStage=0;state.curveTangent=null;state.curveBendTangent=null;state.curveLastPointer=null;state.points=[];state.drawing=false;pctx.clearRect(0,0,preview.width,preview.height);}
   preview.addEventListener("pointerdown",onDown);preview.addEventListener("pointermove",onMove);preview.addEventListener("pointerup",onUp);preview.addEventListener("pointercancel",onUp);
   function applyTransform(){stack.style.transform=`translate(${state.pan.x}px,${state.pan.y}px) scale(${state.zoom})`;$("zoomLabel").textContent=Math.round(state.zoom*100)+"%";}
   function setZoom(v){state.zoom=Math.max(.25,Math.min(3,v));applyTransform();}
@@ -232,6 +249,7 @@
   }
   $("newCanvasBtn").addEventListener("click",()=>{const w=prompt("Canvas width in pixels (e.g. 1600):","1600"),h=prompt("Canvas height in pixels (e.g. 1000):","1000");if(!w||!h||+w<100||+h<100||+w>6000||+h>6000)return;canvas.width=preview.width=selectionOverlay.width=+w;canvas.height=preview.height=selectionOverlay.height=+h;clearSelection();state.layers.forEach(l=>l.canvas.remove());state.layers=[];state.layers=[makeLayer("Sketch")];state.activeLayer=0;state.undo=[];state.redo=[];renderLayers();$("canvasLabel").textContent="Untitled canvas";});
   window.addEventListener("keydown",e=>{
+    if(e.key==="Escape"&&state.curveStage!==0){clearCurve();$("statusText").textContent="Curve cancelled.";return;}
     if(["INPUT","TEXTAREA","SELECT"].includes(document.activeElement.tagName))return;
     if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="z"){e.preventDefault();undo();return;}
     if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="y"){e.preventDefault();redo();return;}
