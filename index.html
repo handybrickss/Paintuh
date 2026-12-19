@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#151821">
+  <title>My Drawing Studio</title>
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><span class="brand-mark">✦</span><span>My Drawing Studio</span></div>
+    <div class="top-actions">
+      <button id="newCanvasBtn" class="quiet">New canvas</button>
+      <button id="undoBtn" title="Undo (Ctrl+Z)">↶</button>
+      <button id="redoBtn" title="Redo (Ctrl+Y)">↷</button>
+      <button id="saveBtn" class="quiet">Save project</button>
+      <button id="exportBtn" class="primary">Export PNG</button>
+    </div>
+  </header>
+
+  <main class="app-shell">
+    <aside class="tool-rail">
+      <div class="rail-label">TOOLS</div>
+      <button class="tool active" data-tool="brush" title="Brush (B)">✎<small>Brush</small></button>
+      <button class="tool" data-tool="pencil" title="Pencil (P)">／<small>Pencil</small></button>
+      <button class="tool" data-tool="ink" title="Ink pen (I)">✒<small>Ink</small></button>
+      <button class="tool" data-tool="calligraphy" title="Calligraphy pen (C)">𝓐<small>Calligraphy</small></button>
+      <div class="rail-separator"></div>
+      <button class="tool" data-tool="eraser" title="Eraser (E)">▱<small>Eraser</small></button>
+      <button class="tool" data-tool="line" title="Straight line (L)">╱<small>Line</small></button>
+      <button class="tool" data-tool="curve" title="Bend line / curve (Q)">⌁<small>Curve</small></button>
+      <button class="tool" data-tool="pan" title="Pan canvas (Space)">✥<small>Pan</small></button>
+    </aside>
+
+    <section class="workspace">
+      <div class="canvas-toolbar">
+        <div class="canvas-title"><span class="live-dot"></span><span id="canvasLabel">Untitled canvas</span></div>
+        <div class="zoom-controls">
+          <button id="zoomOutBtn">−</button><span id="zoomLabel">100%</span><button id="zoomInBtn">+</button>
+          <button id="fitBtn" class="quiet">Fit</button>
+        </div>
+      </div>
+      <div id="stage" class="stage">
+        <div id="canvasStack" class="canvas-stack">
+          <canvas id="paintCanvas" width="1600" height="1000"></canvas>
+          <canvas id="previewCanvas" width="1600" height="1000"></canvas>
+        </div>
+      </div>
+      <div class="statusbar">
+        <span id="statusText">Ready · Select a tool and start drawing</span>
+        <span id="pointerText">1600 × 1000 px</span>
+      </div>
+    </section>
+
+    <aside class="inspector">
+      <section class="panel">
+        <div class="panel-heading">BRUSH SETTINGS</div>
+        <div class="field-row"><label for="toolName">Active tool</label><strong id="toolName">Brush</strong></div>
+        <div class="field">
+          <div class="label-line"><label for="sizeRange">Brush size</label><output id="sizeValue">12 px</output></div>
+          <input id="sizeRange" type="range" min="1" max="180" value="12">
+        </div>
+        <div class="field">
+          <div class="label-line"><label for="opacityRange">Opacity</label><output id="opacityValue">100%</output></div>
+          <input id="opacityRange" type="range" min="1" max="100" value="100">
+        </div>
+        <div class="field">
+          <div class="label-line"><label for="stabilizerRange">Stabilization</label><output id="stabilizerValue">20%</output></div>
+          <input id="stabilizerRange" type="range" min="0" max="90" value="20">
+        </div>
+        <div class="field">
+          <div class="label-line"><label for="spacingRange">Brush spacing</label><output id="spacingValue">12%</output></div>
+          <input id="spacingRange" type="range" min="1" max="100" value="12">
+        </div>
+        <div class="field">
+          <div class="label-line"><label for="angleRange">Nib angle</label><output id="angleValue">35°</output></div>
+          <input id="angleRange" type="range" min="0" max="180" value="35">
+        </div>
+        <div class="field">
+          <label for="brushPreset">Brush preset</label>
+          <select id="brushPreset">
+            <option value="round">Smooth round</option>
+            <option value="soft">Soft airbrush</option>
+            <option value="hard">Hard round</option>
+            <option value="texture">Textured pencil</option>
+            <option value="flat">Flat calligraphy nib</option>
+          </select>
+        </div>
+        <label class="check"><input id="pressureToggle" type="checkbox" checked> Use pen pressure (supported styluses)</label>
+        <label class="check"><input id="smoothingToggle" type="checkbox" checked> Smooth stroke edges</label>
+      </section>
+
+      <section class="panel color-panel">
+        <div class="panel-heading">COLOR STUDIO</div>
+        <div class="color-main">
+          <input id="colorWheel" type="color" value="#39d98a" aria-label="Choose drawing color">
+          <div class="color-values">
+            <div class="swatch" id="currentSwatch"></div>
+            <label for="hexInput">HEX</label><input id="hexInput" value="#39D98A" maxlength="7">
+            <label for="opacityColor">Alpha</label><input id="opacityColor" type="range" min="1" max="100" value="100">
+          </div>
+        </div>
+        <div class="palette-head"><span>QUICK PALETTES</span><button id="randomPaletteBtn" class="text-button">Shuffle</button></div>
+        <div id="paletteGrid" class="palette-grid"></div>
+        <div class="palette-head"><span>COLOR HISTORY</span><button id="clearHistoryBtn" class="text-button">Clear</button></div>
+        <div id="historyGrid" class="history-grid"></div>
+      </section>
+
+      <section class="panel layers-panel">
+        <div class="panel-heading layer-heading"><span>LAYERS</span><div><button id="addLayerBtn" title="Add layer">＋</button><button id="deleteLayerBtn" title="Delete layer">−</button></div></div>
+        <div id="layersList" class="layers-list"></div>
+        <div class="layer-actions"><button id="layerUpBtn">Move up</button><button id="layerDownBtn">Move down</button></div>
+      </section>
+    </aside>
+  </main>
+  <div id="toast" class="toast" role="status"></div>
+  <script src="app.js"></script>
+</body>
+</html>
